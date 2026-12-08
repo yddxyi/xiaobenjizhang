@@ -16,11 +16,15 @@ enum Design {
     /// 列表行内元素的统一间距
     static let rowSpacing: CGFloat = 12
 
-    /// 全局主题色：#43B6E4（清新蓝）
-    static let accent = Color(red: 67 / 255.0, green: 182 / 255.0, blue: 228 / 255.0)
+    /// 全局主题色：取自小八图片天蓝色调（浅色清晰天蓝 #5DA8FA，深色柔亮天蓝 #AAD3FF）
+    static let accent = Color("AccentColor")
 
-    /// 本周消费卡片的玻璃 tint：主题色稍加深一点，保证白字在任何背景下都清晰
-    static let accentTint = Color(red: 41 / 255.0, green: 158 / 255.0, blue: 212 / 255.0)
+    /// 本周消费卡片的玻璃 tint：浅色采用图片原背景色 #AAD3FF，深色使用同色系深天蓝 #305680
+    static let cardTintLight = Color(red: 170 / 255.0, green: 211 / 255.0, blue: 255 / 255.0)
+    static let cardTintDark = Color(red: 48 / 255.0, green: 86 / 255.0, blue: 128 / 255.0)
+
+    /// 浅色天蓝卡片上的主文字色（深海军蓝，确保在浅蓝底与小八白色脸上均清晰可读）
+    static let cardInkLight = Color(red: 24 / 255.0, green: 44 / 255.0, blue: 68 / 255.0)
 }
 
 /// 全局中文格式化器
@@ -43,33 +47,5 @@ enum Formatters {
     /// 完整日期：2026年10月24日
     static func fullDate(_ date: Date) -> String {
         date.formatted(.dateTime.year().month().day().locale(zhCN))
-    }
-}
-
-/// 全局背景图（吉伊透明底图，自动随浅色/深色模式切换资源并铺在系统分组底色上）
-struct AppBackgroundView: View {
-    @Environment(\.colorScheme) private var colorScheme
-
-    var body: some View {
-        ZStack(alignment: .bottom) {
-            Color(.systemGroupedBackground)
-
-            Image("AppBackground")
-                .resizable()
-                .scaledToFit()
-                .frame(maxWidth: 430)
-                .opacity(colorScheme == .dark ? 0.70 : 0.95)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
-        .ignoresSafeArea()
-    }
-}
-
-extension View {
-    /// 为列表或表单铺上透明角色背景图（自动适配浅色与深色模式）
-    func appBackground() -> some View {
-        scrollContentBackground(.hidden)
-            .background { AppBackgroundView() }
     }
 }

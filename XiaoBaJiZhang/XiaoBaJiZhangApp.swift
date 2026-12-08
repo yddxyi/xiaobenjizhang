@@ -14,7 +14,7 @@ struct XiaoBaJiZhangApp: App {
     var body: some Scene {
         WindowGroup {
             HomeView()
-                // 全局主题色：#43B6E4 清新蓝（统一取自 DesignTokens）
+                // 全局主题色：天蓝色调（取自小八卡片底色，统一在 DesignTokens / AccentColor 中维护）
                 .tint(Design.accent)
                 // 全部界面固定简体中文（日期选择器、系统控件等）
                 .environment(\.locale, Formatters.zhCN)

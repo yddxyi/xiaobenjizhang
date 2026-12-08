@@ -48,6 +48,12 @@ struct WeekSummaryCard: View {
     /// 点击某个分类时回调（主页弹出半屏明细）
     var onSelectCategory: (ExpenseCategory) -> Void
 
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var isDark: Bool { colorScheme == .dark }
+    private var cardTint: Color { isDark ? Design.cardTintDark : Design.cardTintLight }
+    private var primaryInk: Color { isDark ? .white : Design.cardInkLight }
+
     // MARK: - 统计数据
 
     /// 所查看周里的任意一天（用来推算该周的区间）
@@ -131,7 +137,7 @@ struct WeekSummaryCard: View {
             HStack(spacing: 6) {
                 Text(titleText)
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.9))
+                    .foregroundStyle(primaryInk.opacity(0.9))
 
                 // 左右箭头切换上一周 / 下一周（也可以直接滑动卡片）
                 // 更早方向翻到最早有账单的周就停；更近方向最多回到本周。
@@ -159,22 +165,22 @@ struct WeekSummaryCard: View {
                     .disabled(weekOffset >= 0)
                     .accessibilityLabel("下一周")
                 }
-                .foregroundStyle(.white.opacity(0.9))
+                .foregroundStyle(primaryInk.opacity(0.9))
 
                 Spacer()
                 Text(dateRangeText)
                     .font(.caption2)
-                    .foregroundStyle(.white.opacity(0.7))
+                    .foregroundStyle(primaryInk.opacity(0.68))
             }
 
             // 第二行：总金额
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text("¥")
                     .font(.title2.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.85))
+                    .foregroundStyle(primaryInk.opacity(0.85))
                 Text(weekTotal, format: .number.precision(.fractionLength(2)))
                     .font(.system(size: 40, weight: .bold, design: .rounded))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(primaryInk)
                     .contentTransition(.numericText())
             }
 
@@ -187,15 +193,15 @@ struct WeekSummaryCard: View {
                 Spacer()
             }
             .font(.footnote)
-            .foregroundStyle(.white.opacity(0.85))
+            .foregroundStyle(primaryInk.opacity(0.85))
 
-            Divider().overlay(.white.opacity(0.3))
+            Divider().overlay(primaryInk.opacity(isDark ? 0.30 : 0.18))
 
             // 第四行起：各分类消费（点击弹出该周该分类的账单明细）
             if categoryTotals.isEmpty {
                 Text("这一周还没有分类账单，记一笔试试")
                     .font(.footnote)
-                    .foregroundStyle(.white.opacity(0.8))
+                    .foregroundStyle(primaryInk.opacity(0.78))
             } else {
                 ForEach(categoryTotals, id: \.category) { item in
                     Button {
@@ -208,6 +214,27 @@ struct WeekSummaryCard: View {
             }
         }
         .padding(Design.cardPadding)
+        // 右下角一半位置放小八插画（随卡片圆角裁剪，不遮挡交互）
+        .background(alignment: .bottomTrailing) {
+            GeometryReader { geo in
+                HStack(spacing: 0) {
+                    Spacer()
+                    Image("WeekCardMascot")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(
+                            maxWidth: geo.size.width * 0.50,
+                            maxHeight: geo.size.height * 0.88,
+                            alignment: .bottomTrailing
+                        )
+                        .opacity(isDark ? 0.48 : 0.82)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: Design.cornerRadius, style: .continuous))
         // 左右滑动切换周：只在"明确的横向滑动"时响应（横向距离足够大、且远大于纵向距离），
         // 用 simultaneousGesture 避免抢占列表的上下滚动手势
         .simultaneousGesture(
@@ -222,12 +249,12 @@ struct WeekSummaryCard: View {
                 }
             }
         )
-        // iOS 26 液态玻璃（Liquid Glass）：染上主题色的实时玻璃
+        // iOS 26 液态玻璃（Liquid Glass）：染上图片天蓝色调的实时玻璃
         .glassEffect(
-            .regular.tint(Design.accentTint).interactive(),
+            .regular.tint(cardTint).interactive(),
             in: RoundedRectangle(cornerRadius: Design.cornerRadius, style: .continuous)
         )
-        .shadow(color: .black.opacity(0.25), radius: 1.5, y: 1)
+        .shadow(color: .black.opacity(isDark ? 0.25 : 0.10), radius: 1.5, y: 1)
     }
 
     /// 单个分类行：emoji + 名称 + 金额条（不显示百分比数字）+ 金额
@@ -242,8 +269,8 @@ struct WeekSummaryCard: View {
                     .font(.subheadline.weight(.medium))
                 // 金额条：底轨半透明，前景按占比填充（仅视觉，不显示数字）
                 ZStack(alignment: .leading) {
-                    Capsule().fill(.white.opacity(0.25)).frame(width: 110, height: 6)
-                    Capsule().fill(.white.opacity(0.95)).frame(width: max(6, 110 * fraction), height: 6)
+                    Capsule().fill(primaryInk.opacity(isDark ? 0.25 : 0.14)).frame(width: 110, height: 6)
+                    Capsule().fill(primaryInk.opacity(isDark ? 0.95 : 0.85)).frame(width: max(6, 110 * fraction), height: 6)
                 }
             }
 
@@ -255,9 +282,9 @@ struct WeekSummaryCard: View {
 
             Image(systemName: "chevron.right")
                 .font(.caption2.weight(.semibold))
-                .foregroundStyle(.white.opacity(0.6))
+                .foregroundStyle(primaryInk.opacity(0.6))
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(primaryInk)
         .contentShape(Rectangle())
     }
 }
@@ -318,7 +345,6 @@ struct CategoryWeekDetailView: View {
                 }
             }
             .listStyle(.insetGrouped)
-            .appBackground()
             .navigationTitle("\(category.emoji) \(category.title)")
             .navigationBarTitleDisplayMode(.inline)
             .alert("出错了", isPresented: Binding(

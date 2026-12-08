@@ -95,7 +95,6 @@ struct ExpenseDetailView: View {
                 }
             }
         }
-        .appBackground()
         .navigationTitle("账单详情")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

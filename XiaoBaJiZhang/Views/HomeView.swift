@@ -113,7 +113,6 @@ struct HomeView: View {
                 }
             }
             .listStyle(.insetGrouped)
-            .appBackground()
             // 标题：系统默认大标题（最初的版本，未做任何自定义）
             .navigationTitle("小八记账")
             .toolbar {
@@ -126,28 +125,30 @@ struct HomeView: View {
                             .disabled(records.isEmpty)
                     }
                 }
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    if isSelecting {
+                if isSelecting {
+                    ToolbarItem(placement: .topBarTrailing) {
                         // 右上角：文字按钮批量删除
                         Button("删除\(selectedIDs.isEmpty ? "" : "（\(selectedIDs.count)）")") {
                             deleteSelected()
                         }
                         .foregroundStyle(.red)
                         .disabled(selectedIDs.isEmpty)
-                    } else {
-                        // 导出本周账单（CSV，点击分享时才生成文件，避免每次刷新写磁盘）
-                        if let csvDoc = weekCSVDocument {
+                    }
+                } else {
+                    if let csvDoc = weekCSVDocument {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            // 导出本周账单（CSV，点击分享时才生成文件，避免每次刷新写磁盘）
                             ShareLink(item: csvDoc, preview: SharePreview("本周账单 CSV")) {
-                                Image(systemName: "square.and.arrow.up").font(.title3)
+                                Label("导出本周账单", systemImage: "square.and.arrow.up")
                             }
-                            .accessibilityLabel("导出本周账单")
                         }
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
                         Button {
                             showAddSheet = true
                         } label: {
-                            Image(systemName: "plus.circle.fill").font(.title3)
+                            Label("记一笔", systemImage: "plus")
                         }
-                        .accessibilityLabel("记一笔")
                     }
                 }
             }

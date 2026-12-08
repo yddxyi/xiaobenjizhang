@@ -146,10 +146,9 @@ struct AddExpenseView: View {
 
                 // ④ 备注
                 Section("备注") {
-                    TextField("比如：和同学吃麻辣烫", text: $viewModel.note)
+                    TextField("", text: $viewModel.note)
                 }
             }
-            .appBackground()
             .navigationTitle("记一笔")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -64,7 +64,7 @@ App 对快捷指令暴露了一个动作，**无需任何额外配置**，装好
 |------|--------|
 | Swift 5.9 + SwiftUI | 全部界面，iOS 26.0+ |
 | 液态玻璃（Liquid Glass） | iOS 26 全新设计语言：本周卡片 `glassEffect` 染色玻璃、分类方块 `GlassEffectContainer`、保存按钮 `glassProminent`（iOS 27 同样适用） |
-| Design Tokens（视觉对齐） | 全部页面统一圆角 / 间距 / 颜色（`DesignTokens.swift`），主题色 #43B6E4，保证视觉对齐 |
+| Design Tokens（视觉对齐） | 全部页面统一圆角 / 间距 / 颜色（`DesignTokens.swift`），主题天蓝色调（`#AAD3FF` / `#5DA8FA`），保证视觉对齐 |
 | SwiftData | 本地数据存储（`ExpenseRecord` 模型） |
 | Vision（VNRecognizeTextRequest） | 截图文字识别（中文简繁 + 英文，精准模式） |
 | App Intents | 快捷指令动作 `识别小票并记账` |
@@ -102,7 +102,7 @@ xbjz/
     │   ├── ExpenseDetailView.swift    账单详情 / 修改 / 大图查看
     │   └── AddExpenseView.swift       手动记账 + 选图识别
     └── Resources/
-        └── Assets.xcassets            全局强调色（#43B6E4 清新蓝）、App 图标与深浅色背景图
+        └── Assets.xcassets            全局强调色（天蓝色调）、App 图标与周卡片小八插画
 ```
 
 ### 模块 API 速查表

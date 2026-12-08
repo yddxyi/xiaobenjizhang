@@ -1,7 +1,7 @@
 {
   "images" : [
     {
-      "filename" : "AppBackground.png",
+      "filename" : "WeekCardMascot.png",
       "idiom" : "universal",
       "scale" : "2x"
     },
@@ -12,7 +12,7 @@
           "value" : "dark"
         }
       ],
-      "filename" : "AppBackground-Dark.png",
+      "filename" : "WeekCardMascot-Dark.png",
       "idiom" : "universal",
       "scale" : "2x"
     }
