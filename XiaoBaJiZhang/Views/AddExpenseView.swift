@@ -15,24 +15,20 @@ struct AddExpenseView: View {
     var body: some View {
         NavigationStack {
             Form {
-                // ① 金额（拍小票识别按钮在金额右侧）
-                Section("金额") {
-                    HStack(spacing: 6) {
-                        Text("¥")
-                            .font(.title2.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                        TextField("0.00", text: $viewModel.amountText)
-                            .keyboardType(.decimalPad)
-                            .font(.title2.weight(.bold))
+                // ① 消费金额、消费时间、分类、备注（一行一个，左文字右输入）
+                Section {
+                    ExpenseFormFields(
+                        amountText: $viewModel.amountText,
+                        spentAt: $viewModel.spentAt,
+                        category: $viewModel.category,
+                        note: $viewModel.note
+                    )
+                }
 
-                        // 拍小票 / 选账单截图，自动识别
-                        PhotosPicker(selection: $pickerItem, matching: .images) {
-                            Image(systemName: "doc.text.viewfinder")
-                                .font(.title3)
-                                .foregroundStyle(Design.accent)
-                        }
-                        .buttonStyle(.borderless)
-                        .accessibilityLabel("拍小票识别")
+                // ② 本地 OCR 识别账单截图（仅识别文字，不保存图片）
+                Section {
+                    PhotosPicker(selection: $pickerItem, matching: .images) {
+                        Label("识别账单截图（自动填金额和时间）", systemImage: "doc.text.viewfinder")
                     }
 
                     if viewModel.isScanning {
@@ -99,28 +95,6 @@ struct AddExpenseView: View {
                         .padding(.vertical, 2)
                     }
 
-                    if let preview = viewModel.previewImage {
-                        Image(uiImage: preview)
-                            .resizable()
-                            .scaledToFill()
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 160)
-                            .clipShape(RoundedRectangle(cornerRadius: Design.smallRadius, style: .continuous))
-                            .overlay(alignment: .topTrailing) {
-                                Button {
-                                    viewModel.clearImage()
-                                    pickerItem = nil
-                                } label: {
-                                    Image(systemName: "xmark.circle.fill")
-                                        .font(.title3)
-                                        .foregroundStyle(.white, .black.opacity(0.55))
-                                        .padding(8)
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel("移除截图")
-                            }
-                    }
-
                     if let rawText = viewModel.recognizedTextPreview {
                         DisclosureGroup("看看识别到了什么文字") {
                             Text(rawText)
@@ -131,22 +105,6 @@ struct AddExpenseView: View {
                         }
                         .font(.footnote)
                     }
-                }
-
-                // ② 分类（小方块网格，点一下就选中；默认已选「餐饮」）
-                Section("分类") {
-                    categoryGrid
-                        .listRowInsets(EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12))
-                }
-
-                // ③ 消费时间
-                Section("消费时间") {
-                    DatePicker("时间", selection: $viewModel.spentAt)
-                }
-
-                // ④ 备注
-                Section("备注") {
-                    TextField("", text: $viewModel.note)
                 }
             }
             .navigationTitle("记一笔")
@@ -208,47 +166,6 @@ struct AddExpenseView: View {
             dismiss()
         } catch {
             errorMessage = error.localizedDescription
-        }
-    }
-
-    // MARK: - 分类网格
-
-    /// GlassEffectContainer 让所有玻璃方块共享同一个"玻璃环境"：
-    /// 方块之间的间距、融合过渡都由系统统一协调，视觉上更整齐
-    private var categoryGrid: some View {
-        GlassEffectContainer(spacing: Design.rowSpacing) {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 76), spacing: Design.rowSpacing)], spacing: Design.rowSpacing) {
-                ForEach(ExpenseCategory.allCases) { category in
-                    let isSelected = viewModel.category == category
-                    Button {
-                        viewModel.category = category
-                    } label: {
-                        VStack(spacing: 6) {
-                            Text(category.emoji).font(.title2)
-                            Text(category.title).font(.caption)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
-                    }
-                    .buttonStyle(.plain)
-                    // 液态玻璃：选中的方块染上主题蓝 tint，未选中是普通玻璃
-                    .glassEffect(
-                        isSelected ? .regular.tint(Design.accent) : .regular,
-                        in: RoundedRectangle(cornerRadius: Design.smallRadius, style: .continuous)
-                    )
-                    .overlay(alignment: .topTrailing) {
-                        if isSelected {
-                            Image(systemName: "checkmark.circle.fill")
-                                .font(.caption)
-                                .foregroundStyle(.white)
-                                .shadow(color: .black.opacity(0.2), radius: 1)
-                                .padding(5)
-                        }
-                    }
-                    .foregroundStyle(isSelected ? .white : .primary)
-                    .accessibilityAddTraits(isSelected ? .isSelected : [])
-                }
-            }
         }
     }
 }

@@ -1,7 +1,6 @@
 import Foundation
 import SwiftData
 import Combine
-import UIKit
 
 /// 「记一笔」页面的逻辑层（ViewModel）
 ///
@@ -25,10 +24,6 @@ final class AddExpenseViewModel: ObservableObject {
 
     // MARK: - 识别状态
 
-    /// 识别出的原图预览（界面上显示的图）
-    @Published private(set) var previewImage: UIImage?
-    /// 将要存进数据库的缩略图
-    @Published private(set) var thumbnailData: Data?
     /// 是否正在识别
     @Published private(set) var isScanning = false
     /// 识别出的原文（折叠展示，让用户知道 App "看"到了什么）
@@ -88,7 +83,7 @@ final class AddExpenseViewModel: ObservableObject {
 
     // MARK: - 图片识别
 
-    /// 收到图片后：后台并行生成缩略图并执行 OCR 识别，完成后回填表单
+    /// 收到图片后：仅在本地执行 OCR 识别（不保存图片）并回填表单
     func processImage(_ data: Data) {
         guard !data.isEmpty else { return }
 
@@ -98,23 +93,11 @@ final class AddExpenseViewModel: ObservableObject {
         recognizedTextPreview = nil
         amountCandidates = []
         showAmountPicker = false
-        previewImage = nil
-        thumbnailData = nil
 
         scanTask = Task { [weak self] in
-            async let imagePrep = Task.detached(priority: .userInitiated) { () -> (Data?, UIImage?) in
-                let thumb = ThumbnailGenerator.thumbnail(from: data)
-                // 预览图优先使用 1/4 尺寸缩略图，避免 4800 万像素原图在主线程占用大量内存
-                let preview = thumb.flatMap(UIImage.init(data:)) ?? UIImage(data: data)
-                return (thumb, preview)
-            }.value
-
             do {
                 let info = try await ReceiptScanner.scan(imageData: data)
-                let (thumb, preview) = await imagePrep
                 guard !Task.isCancelled, let self else { return }
-                self.thumbnailData = thumb
-                self.previewImage = preview
                 self.amountCandidates = info.amountCandidates
                 if info.amountCandidates.count > 1 {
                     // 识别到多个金额时不擅自替用户拍板，弹窗并展示候选列表让用户选择
@@ -131,10 +114,7 @@ final class AddExpenseViewModel: ObservableObject {
             } catch is CancellationError {
                 return
             } catch {
-                let (thumb, preview) = await imagePrep
                 guard !Task.isCancelled, let self else { return }
-                self.thumbnailData = thumb
-                self.previewImage = preview
                 self.scanErrorMessage = error.localizedDescription
                 self.isScanning = false
             }
@@ -153,12 +133,10 @@ final class AddExpenseViewModel: ObservableObject {
         return Int((current * 100).rounded()) == candidate.id
     }
 
-    /// 清除当前已选截图与识别结果
-    func clearImage() {
+    /// 清除当前识别结果
+    func clearScanResult() {
         scanTask?.cancel()
         scanTask = nil
-        previewImage = nil
-        thumbnailData = nil
         recognizedTextPreview = nil
         amountCandidates = []
         showAmountPicker = false
@@ -178,7 +156,7 @@ final class AddExpenseViewModel: ObservableObject {
             spentAt: spentAt,
             note: note.trimmingCharacters(in: .whitespacesAndNewlines),
             category: category,
-            thumbnail: thumbnailData
+            thumbnail: nil
         )
         context.insert(record)
         try context.save()

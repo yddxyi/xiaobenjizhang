@@ -126,16 +126,13 @@ struct AddExpenseFromImageIntent: AppIntent {
             finalNote = ""
         }
 
-        // 5. 在后台生成缩略图（原图最长边的 1/4，仅存本地）并保存进数据库
-        let thumbnail = await Task.detached(priority: .userInitiated) {
-            ThumbnailGenerator.thumbnail(from: data)
-        }.value
+        // 5. 仅保存文字账单（不保存截图图片）
         let record = ExpenseRecord(
             amount: finalAmount,
             spentAt: info.spentAt ?? .now,
             note: finalNote == "无" ? "" : finalNote,
             category: ExpenseCategory(rawValue: pickedCategory.rawValue) ?? .other,
-            thumbnail: thumbnail
+            thumbnail: nil
         )
 
         let context = AppModelContainer.newContext()

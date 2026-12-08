@@ -15,8 +15,8 @@ enum AppModelContainer {
     static let shared: ModelContainer = {
         do {
             let schema = Schema([ExpenseRecord.self])
-            // 给数据库起名字，保证 App 和快捷指令用的是同一个文件
-            let config = ModelConfiguration("XiaoBaJiZhang", schema: schema)
+            // 显式关闭 CloudKit（cloudKitDatabase: .none），确保纯本地运行不触发网络权限弹窗
+            let config = ModelConfiguration("XiaoBaJiZhang", schema: schema, cloudKitDatabase: .none)
             let container = try ModelContainer(for: schema, configurations: [config])
             logger.info("数据库初始化成功")
             return container

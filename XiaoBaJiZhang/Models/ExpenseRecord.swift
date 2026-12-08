@@ -37,9 +37,7 @@ final class ExpenseRecord {
     /// 这条记录的创建时间（方便以后排序 / 同步）
     var createdAt: Date
 
-    /// 消费截图的缩略图。
-    /// `.externalStorage` 表示图片会单独存成文件，数据库里只留一个"指针"，
-    /// 这样账单多了以后数据库依然轻快。
+    /// 历史兼容字段（已去除保存图片功能，新记录始终为 nil；保留字段以免老数据库迁移出错）
     @Attribute(.externalStorage)
     var thumbnail: Data?
 
