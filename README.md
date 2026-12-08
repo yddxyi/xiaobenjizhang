@@ -86,7 +86,7 @@ xbjz/
     ├── DesignTokens.swift             全局视觉规范（圆角/间距/颜色，保证视觉对齐）
     ├── Models/
     │   ├── ExpenseRecord.swift        一笔消费（数据库模型）
-    │   └── ExpenseCategory.swift      消费分类 + 关键词猜测
+    │   └── ExpenseCategory.swift      消费分类（固定 4 类）
     ├── Services/
     │   ├── AppModelContainer.swift    共享数据库容器
     │   ├── ReceiptScanner.swift       OCR 识别 + 金额/时间解析
@@ -102,16 +102,15 @@ xbjz/
     │   ├── ExpenseDetailView.swift    账单详情 / 修改 / 大图查看
     │   └── AddExpenseView.swift       手动记账 + 选图识别
     └── Resources/
-        └── Assets.xcassets            全局强调色（暖橙）
+        └── Assets.xcassets            全局强调色（#43B6E4 清新蓝）与 App 图标
 ```
 
 ### 模块 API 速查表
 
 | 模块 | 参数 | 返回值 |
 |------|------|--------|
-| `ReceiptScanner.scan(imageData:)` | 图片二进制 `Data` | `ReceiptInfo`（金额 `Double?`、时间 `Date?`、分类、识别原文） |
-| `ThumbnailGenerator.thumbnail(from:maxPixel:)` | 图片 `Data`、最长边像素（默认 400） | 压缩后的 JPEG `Data?` |
-| `ExpenseCategory.guess(from:)` | 一段文字 | 猜测的分类 |
+| `ReceiptScanner.scan(imageData:)` | 图片二进制 `Data` | `ReceiptInfo`（金额 `Double?`、时间 `Date?`、识别原文） |
+| `ThumbnailGenerator.thumbnail(from:divisor:)` | 图片 `Data`、缩小倍数（默认 4） | 压缩后的 JPEG `Data?` |
 | `AddExpenseFromImageIntent` | 快捷指令传入的图片文件 | 成功/失败的提示文字 |
 | `WeekStats.weekInterval(of:)` | 任意日期 | 该日期所在周（周一开始）的起止时间 |
 
@@ -150,7 +149,7 @@ xbjz/
 **以后可以加的功能（欢迎提需求）**
 1. 📈 月度统计图表 + 分类占比饼图
 2. 💰 每月预算和超支提醒（本地通知）
-3. 📤 导出 CSV / Excel 给爸妈看账
+3. 📑 按月导出汇总报表 / 自定义时间范围导出
 4. ☁️ iCloud 同步，换设备不丢账
 5. 📱 桌面小组件：一睁眼就看到本周花了多少
 6. 🤖 用 Core ML 训练"账单分类模型"，让分类猜得更准

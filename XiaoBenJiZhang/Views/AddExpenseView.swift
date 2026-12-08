@@ -57,6 +57,19 @@ struct AddExpenseView: View {
                             .frame(maxWidth: .infinity)
                             .frame(height: 160)
                             .clipShape(RoundedRectangle(cornerRadius: Design.smallRadius, style: .continuous))
+                            .overlay(alignment: .topTrailing) {
+                                Button {
+                                    viewModel.clearImage()
+                                    pickerItem = nil
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .font(.title3)
+                                        .foregroundStyle(.white, .black.opacity(0.55))
+                                        .padding(8)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("移除截图")
+                            }
                     }
 
                     if let rawText = viewModel.recognizedTextPreview {
@@ -95,7 +108,7 @@ struct AddExpenseView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     // 金额没填好之前，保存按钮是灰的
-                    // .glassProminent：iOS 26 的"强调玻璃"按钮，自动染上全局橙色 tint
+                    // .glassProminent：iOS 26 的"强调玻璃"按钮，自动染上全局主题蓝 tint
                     Button("保存") { saveAndClose() }
                         .buttonStyle(.glassProminent)
                         .disabled(viewModel.validAmount == nil)
@@ -109,6 +122,7 @@ struct AddExpenseView: View {
                     } else {
                         errorMessage = "读取照片失败，请再试一次"
                     }
+                    pickerItem = nil
                 }
             }
             .alert("提示", isPresented: Binding(
@@ -153,7 +167,7 @@ struct AddExpenseView: View {
                         .padding(.vertical, 10)
                     }
                     .buttonStyle(.plain)
-                    // 液态玻璃：选中的方块染上橙色 tint，未选中是普通玻璃
+                    // 液态玻璃：选中的方块染上主题蓝 tint，未选中是普通玻璃
                     .glassEffect(
                         isSelected ? .regular.tint(Design.accent) : .regular,
                         in: RoundedRectangle(cornerRadius: Design.smallRadius, style: .continuous)
@@ -168,6 +182,7 @@ struct AddExpenseView: View {
                         }
                     }
                     .foregroundStyle(isSelected ? .white : .primary)
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
                 }
             }
         }

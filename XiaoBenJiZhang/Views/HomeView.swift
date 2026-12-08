@@ -1,10 +1,11 @@
 import SwiftUI
 import SwiftData
+import UniformTypeIdentifiers
 import os
 
 /// App 主页：顶部「本周消费」汇总卡片，下方按天分组的账单明细（全部记录）。
 ///
-/// 批量删除：长按任意条目进入选择模式 → 点选多条 → 右上角「删除」。
+/// 批量删除：点左上角「选择」（或双指长按多选）→ 勾选多条 → 右上角「删除」。
 /// 单条删除：非选择模式下左滑条目即可。
 struct HomeView: View {
 
@@ -22,6 +23,8 @@ struct HomeView: View {
     @State private var weekOffset = 0
     /// 被点击、要弹出半屏明细的分类
     @State private var detailCategory: ExpenseCategory?
+    /// 删除失败提示
+    @State private var errorMessage: String?
 
     /// 是否处于多选状态：系统编辑模式激活，或已经勾选了条目（双指多选时两种情况都覆盖）
     private var isEditing: Bool {
@@ -31,6 +34,7 @@ struct HomeView: View {
     private static let logger = Logger(subsystem: "com.xiaobenjizhang.app", category: "home")
 
     var body: some View {
+        let groups = dayGroups
         NavigationStack {
             List(selection: $selectedIDs) {
                 // ① 周消费卡片（左右滑动切换周；多选模式下隐藏，把空间留给条目）
@@ -54,7 +58,7 @@ struct HomeView: View {
                 }
 
                 // ② 账单明细（按天分组）
-                if filteredGroups.isEmpty {
+                if groups.isEmpty {
                     ContentUnavailableView {
                         Label("这里还没有账单", systemImage: "tray")
                     } description: {
@@ -62,7 +66,7 @@ struct HomeView: View {
                     }
                     .listRowBackground(Color.clear)
                 } else {
-                    ForEach(filteredGroups) { group in
+                    ForEach(groups) { group in
                         Section {
                             ForEach(group.records) { record in
                                 NavigationLink {
@@ -70,6 +74,9 @@ struct HomeView: View {
                                 } label: {
                                     ExpenseRow(record: record)
                                 }
+                            }
+                            .onDelete { offsets in
+                                deleteRecords(at: offsets, in: group.records)
                             }
                         } header: {
                             Text(sectionTitle(for: group.date, total: group.total))
@@ -90,9 +97,10 @@ struct HomeView: View {
                         Button("选择") {
                             withAnimation { editMode?.wrappedValue = .active }
                         }
+                        .disabled(records.isEmpty)
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItemGroup(placement: .topBarTrailing) {
                     if isEditing {
                         // 右上角：文字按钮批量删除
                         Button("删除\(selectedIDs.isEmpty ? "" : "（\(selectedIDs.count)）")") {
@@ -101,21 +109,19 @@ struct HomeView: View {
                         .foregroundStyle(.red)
                         .disabled(selectedIDs.isEmpty)
                     } else {
-                        HStack(spacing: 14) {
-                            // 导出本周账单（CSV，可存储到"文件"或分享）
-                            if let csvURL = weekCSVURL {
-                                ShareLink(item: csvURL, preview: SharePreview("本周账单 CSV")) {
-                                    Image(systemName: "square.and.arrow.up").font(.title3)
-                                }
-                                .accessibilityLabel("导出本周账单")
+                        // 导出本周账单（CSV，点击分享时才生成文件，避免每次刷新写磁盘）
+                        if let csvDoc = weekCSVDocument {
+                            ShareLink(item: csvDoc, preview: SharePreview("本周账单 CSV")) {
+                                Image(systemName: "square.and.arrow.up").font(.title3)
                             }
-                            Button {
-                                showAddSheet = true
-                            } label: {
-                                Image(systemName: "plus.circle.fill").font(.title3)
-                            }
-                            .accessibilityLabel("记一笔")
+                            .accessibilityLabel("导出本周账单")
                         }
+                        Button {
+                            showAddSheet = true
+                        } label: {
+                            Image(systemName: "plus.circle.fill").font(.title3)
+                        }
+                        .accessibilityLabel("记一笔")
                     }
                 }
             }
@@ -131,13 +137,28 @@ struct HomeView: View {
                     )
                 )
             }
+            .onChange(of: records.count) { _, _ in
+                if let earliest = records.min(by: { $0.spentAt < $1.spentAt })?.spentAt {
+                    weekOffset = max(WeekStats.weekOffset(for: earliest), min(0, weekOffset))
+                } else {
+                    weekOffset = 0
+                }
+            }
+            .alert("出错了", isPresented: Binding(
+                get: { errorMessage != nil },
+                set: { _ in errorMessage = nil }
+            )) {
+                Button("好", role: .cancel) {}
+            } message: {
+                Text(errorMessage ?? "")
+            }
         }
     }
 
     // MARK: - 数据整理
 
     /// 把全部账单按"天"分组，新的天排前面
-    private var filteredGroups: [DayGroup] {
+    private var dayGroups: [DayGroup] {
         let calendar = Calendar.current
         let groups = Dictionary(grouping: records) { calendar.startOfDay(for: $0.spentAt) }
         return groups.keys
@@ -147,43 +168,22 @@ struct HomeView: View {
             }
     }
 
-    /// 把本周账单导出成 CSV 文件（返回临时文件地址；本周没账单时返回 nil，按钮自动隐藏）
-    private var weekCSVURL: URL? {
+    /// 构造本周账单的导出对象（本周没账单时返回 nil，按钮自动隐藏）
+    private var weekCSVDocument: WeekCSVDocument? {
         let interval = WeekStats.weekInterval(of: .now)
-        let weekRecords = records
+        let weekRows = records
             .filter { interval.contains($0.spentAt) }
             .sorted { $0.spentAt < $1.spentAt }
-        guard !weekRecords.isEmpty else { return nil }
-
-        // 表头前加 BOM，保证 Excel 打开中文不乱码；所有字段统一加引号转义，逗号/引号/换行都不会破坏表格
-        func escape(_ field: String) -> String {
-            "\"\(field.replacingOccurrences(of: "\"", with: "\"\""))\""
-        }
-        var lines = ["\u{FEFF}日期,时间,分类,金额,备注"]
-        for record in weekRecords {
-            lines.append([
-                escape(Formatters.fullDate(record.spentAt)),
-                escape(Formatters.time(record.spentAt)),
-                escape(record.categoryTitle),
-                escape(String(format: "%.2f", record.amount)),
-                escape(record.note),
-            ].joined(separator: ","))
-        }
-        let total = weekRecords.reduce(0) { $0 + $1.amount }
-        lines.append(",,,,")
-        lines.append("合计,,,¥\(String(format: "%.2f", total)),共 \(weekRecords.count) 笔")
-
-        let formatter = DateFormatter()
-        formatter.dateFormat = "M月d日"
-        let fileName = "小八记账-本周账单-\(formatter.string(from: interval.start))至\(formatter.string(from: .now)).csv"
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(fileName)
-        do {
-            try lines.joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8)
-            return url
-        } catch {
-            Self.logger.error("导出 CSV 失败: \(error.localizedDescription, privacy: .public)")
-            return nil
-        }
+            .map {
+                WeekCSVDocument.Row(
+                    spentAt: $0.spentAt,
+                    categoryTitle: $0.categoryTitle,
+                    amount: $0.amount,
+                    note: $0.note
+                )
+            }
+        guard !weekRows.isEmpty else { return nil }
+        return WeekCSVDocument(rows: weekRows, weekStart: interval.start, exportedAt: .now)
     }
 
     // MARK: - 操作
@@ -192,6 +192,19 @@ struct HomeView: View {
     private func exitEditing() {
         selectedIDs.removeAll()
         withAnimation { editMode?.wrappedValue = .inactive }
+    }
+
+    /// 左滑删除单天分组内的账单
+    private func deleteRecords(at offsets: IndexSet, in groupRecords: [ExpenseRecord]) {
+        for index in offsets where groupRecords.indices.contains(index) {
+            modelContext.delete(groupRecords[index])
+        }
+        do {
+            try modelContext.save()
+        } catch {
+            Self.logger.error("左滑删除失败: \(error.localizedDescription, privacy: .public)")
+            errorMessage = "删除失败：\(error.localizedDescription)"
+        }
     }
 
     /// 删除所有勾选中的账单
@@ -205,6 +218,7 @@ struct HomeView: View {
             try modelContext.save()
         } catch {
             Self.logger.error("批量删除失败: \(error.localizedDescription, privacy: .public)")
+            errorMessage = "批量删除失败：\(error.localizedDescription)"
         }
         exitEditing()
     }
@@ -236,4 +250,57 @@ private struct DayGroup: Identifiable {
 
     /// 这一天一共花了多少钱
     var total: Double { records.reduce(0) { $0 + $1.amount } }
+}
+
+/// 本周账单 CSV 按需导出对象（仅在点击分享时才生成并写入临时文件）
+private struct WeekCSVDocument: Transferable {
+    struct Row: Sendable {
+        let spentAt: Date
+        let categoryTitle: String
+        let amount: Double
+        let note: String
+    }
+
+    let rows: [Row]
+    let weekStart: Date
+    let exportedAt: Date
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(exportedContentType: .commaSeparatedText) { doc in
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(doc.filename)
+            try doc.makeCSVData().write(to: url, options: .atomic)
+            return SentTransferredFile(url)
+        }
+    }
+
+    private var filename: String {
+        "小八记账-本周账单-\(Formatters.monthDay(weekStart))至\(Formatters.monthDay(exportedAt)).csv"
+    }
+
+    private func makeCSVData() -> Data {
+        // 表头前加 BOM，保证 Excel 打开中文不乱码；所有字段统一加引号转义，逗号/引号/换行都不会破坏表格
+        func escape(_ field: String) -> String {
+            "\"\(field.replacingOccurrences(of: "\"", with: "\"\""))\""
+        }
+        var lines = ["\u{FEFF}日期,时间,分类,金额,备注"]
+        for row in rows {
+            lines.append([
+                escape(Formatters.fullDate(row.spentAt)),
+                escape(Formatters.time(row.spentAt)),
+                escape(row.categoryTitle),
+                escape(String(format: "%.2f", row.amount)),
+                escape(row.note),
+            ].joined(separator: ","))
+        }
+        let total = rows.reduce(0) { $0 + $1.amount }
+        lines.append(",,,,")
+        lines.append([
+            escape("合计"),
+            "",
+            "",
+            escape("¥\(String(format: "%.2f", total))"),
+            escape("共 \(rows.count) 笔"),
+        ].joined(separator: ","))
+        return Data(lines.joined(separator: "\n").utf8)
+    }
 }

@@ -87,7 +87,7 @@ struct AddExpenseFromImageIntent: AppIntent {
         } else if amount > 0 {
             finalAmount = amount
         } else if let typed = try? await $amount.requestValue("没识别到金额，这笔消费是多少元？"),
-                  typed > 0, typed < 10_000_000 {
+                  ExpenseRecord.isValidAmount(typed) {
             finalAmount = typed
         } else {
             throw IntentError(message: "没拿到金额，这笔没有记上。请打开小八记账 App 手动记")
@@ -114,8 +114,10 @@ struct AddExpenseFromImageIntent: AppIntent {
             finalNote = ""
         }
 
-        // 5. 生成缩略图（原图最长边的 1/4，仅存本地）并保存进数据库
-        let thumbnail = ThumbnailGenerator.thumbnail(from: data)
+        // 5. 在后台生成缩略图（原图最长边的 1/4，仅存本地）并保存进数据库
+        let thumbnail = await Task.detached(priority: .userInitiated) {
+            ThumbnailGenerator.thumbnail(from: data)
+        }.value
         let record = ExpenseRecord(
             amount: finalAmount,
             spentAt: info.spentAt ?? .now,

@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import os
 
 /// 周统计的小工具（周一作为一周的开始，符合国内习惯）
 enum WeekStats {
@@ -22,6 +23,15 @@ enum WeekStats {
         let start = mondayStart(of: date)
         let end = calendar.date(byAdding: .day, value: 7, to: start) ?? start
         return DateInterval(start: start, end: end)
+    }
+
+    /// 计算某个日期所在周相对当前周的偏移（0 = 本周，负数 = 过去的周）
+    static func weekOffset(for date: Date, relativeTo now: Date = .now) -> Int {
+        let from = mondayStart(of: date)
+        let to = mondayStart(of: now)
+        let days = calendar.dateComponents([.day], from: from, to: to).day ?? 0
+        guard days > 0 else { return 0 }
+        return -Int((Double(days) / 7.0).rounded())
     }
 }
 
@@ -58,26 +68,26 @@ struct WeekSummaryCard: View {
     /// 所查看周的上一周总额（做环比）
     private var previousWeekTotal: Double {
         guard let prevMonday = WeekStats.calendar.date(byAdding: .day, value: -7, to: interval.start) else { return 0 }
-        let prev = DateInterval(start: prevMonday, duration: 7 * 24 * 60 * 60)
+        let prev = WeekStats.weekInterval(of: prevMonday)
         return records.filter { prev.contains($0.spentAt) }.reduce(0) { $0 + $1.amount }
     }
 
     private var comparisonText: String? {
         guard previousWeekTotal > 0 else { return nil }
         let percent = Int(((weekTotal - previousWeekTotal) / previousWeekTotal * 100).rounded())
-        if percent >= 0 {
+        if percent > 0 {
             return "比前一周多 \(percent)% ↑"
-        } else {
+        } else if percent < 0 {
             return "比前一周少 \(abs(percent))% ↓"
+        } else {
+            return "与前一周持平"
         }
     }
 
     /// 最早可以翻到的周（以最早一条账单所在周为准；没有账单时只能看本周）
     private var earliestWeekOffset: Int {
-        guard let earliest = records.map(\.spentAt).min() else { return 0 }
-        let days = WeekStats.calendar.dateComponents([.day], from: WeekStats.mondayStart(of: earliest), to: WeekStats.mondayStart(of: .now)).day ?? 0
-        guard days > 0 else { return 0 }
-        return -Int(ceil(Double(days) / 7))
+        guard let earliest = records.min(by: { $0.spentAt < $1.spentAt })?.spentAt else { return 0 }
+        return WeekStats.weekOffset(for: earliest)
     }
 
     /// 统一在这里钳制周偏移：不能到未来，也不能早于最早有账单的周
@@ -91,27 +101,25 @@ struct WeekSummaryCard: View {
         case 0: return "本周消费"
         case -1: return "上周消费"
         default:
-            let formatter = DateFormatter()
-            formatter.dateFormat = "M月d日"
-            return "\(formatter.string(from: interval.start))那周消费"
+            return "\(Formatters.monthDay(interval.start))那周消费"
         }
     }
 
     /// 所查看周的日期范围（周一 ~ 周日）
     private var dateRangeText: String {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "M月d日"
         let end = WeekStats.calendar.date(byAdding: .day, value: 6, to: interval.start) ?? .now
-        return "\(formatter.string(from: interval.start)) – \(formatter.string(from: end))"
+        return "\(Formatters.monthDay(interval.start)) – \(Formatters.monthDay(end))"
     }
 
-    /// 该周各分类消费，从多到少（只列有消费的分类）
+    /// 该周各分类消费，从多到少（单趟聚合，只列有消费的分类）
     private var categoryTotals: [(category: ExpenseCategory, total: Double)] {
-        ExpenseCategory.allCases
-            .map { category in
-                (category, weekRecords.filter { $0.category == category }.reduce(0) { $0 + $1.amount })
-            }
-            .filter { $0.total > 0 }
+        var totals: [ExpenseCategory: Double] = [:]
+        for record in weekRecords {
+            totals[record.category, default: 0] += record.amount
+        }
+        return totals
+            .filter { $0.value > 0 }
+            .map { (category: $0.key, total: $0.value) }
             .sorted { $0.total > $1.total }
     }
 
@@ -261,44 +269,80 @@ struct CategoryWeekDetailView: View {
     /// 要查看的那一周的周一 0 点
     let weekStart: Date
 
-    @Query(sort: \ExpenseRecord.spentAt, order: .reverse)
-    private var allRecords: [ExpenseRecord]
+    /// 仅向数据库请求这一周的记录（按时间倒序），避免全表扫描
+    @Query private var weekRecords: [ExpenseRecord]
 
     @Environment(\.modelContext) private var modelContext
+    @State private var deleteError: String?
 
-    private var weekInterval: DateInterval {
-        DateInterval(start: weekStart, duration: 7 * 24 * 60 * 60)
+    private static let logger = Logger(subsystem: "com.xiaobenjizhang.app", category: "category-detail")
+
+    init(category: ExpenseCategory, weekStart: Date) {
+        self.category = category
+        self.weekStart = weekStart
+        let interval = WeekStats.weekInterval(of: weekStart)
+        let start = interval.start
+        let end = interval.end
+        _weekRecords = Query(
+            filter: #Predicate<ExpenseRecord> { record in
+                record.spentAt >= start && record.spentAt < end
+            },
+            sort: \ExpenseRecord.spentAt,
+            order: .reverse
+        )
     }
 
-    /// 该周该分类的账单（新的在前）
+    /// 该周该分类的账单（新的在前；保留历史自定义分类归入「其他」的兼容）
     private var items: [ExpenseRecord] {
-        allRecords.filter { weekInterval.contains($0.spentAt) && $0.category == category }
+        weekRecords.filter { $0.category == category }
     }
 
     var body: some View {
-        List {
-            Section {
-                ForEach(items) { record in
-                    ExpenseRow(record: record)
-                }
-                .onDelete { offsets in
-                    do {
-                        for index in offsets {
-                            modelContext.delete(items[index])
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(items) { record in
+                        NavigationLink {
+                            ExpenseDetailView(record: record)
+                        } label: {
+                            ExpenseRow(record: record)
                         }
-                        try modelContext.save()
-                    } catch {
-                        // 删除失败不弹窗，回到主页会自动刷新
                     }
+                    .onDelete { offsets in
+                        deleteItems(at: offsets)
+                    }
+                } header: {
+                    let total = items.reduce(0) { $0 + $1.amount }
+                    return Text("\(category.emoji) \(category.title) · 共 \(items.count) 笔 · ¥\(total, format: .number.precision(.fractionLength(2)))")
+                        .font(.subheadline.weight(.semibold))
                 }
-            } header: {
-                let total = items.reduce(0) { $0 + $1.amount }
-                return Text("\(category.emoji) \(category.title) · 共 \(items.count) 笔 · ¥\(total, format: .number.precision(.fractionLength(2)))")
-                    .font(.subheadline.weight(.semibold))
+            }
+            .listStyle(.insetGrouped)
+            .navigationTitle("\(category.emoji) \(category.title)")
+            .navigationBarTitleDisplayMode(.inline)
+            .alert("出错了", isPresented: Binding(
+                get: { deleteError != nil },
+                set: { _ in deleteError = nil }
+            )) {
+                Button("好", role: .cancel) {}
+            } message: {
+                Text(deleteError ?? "")
             }
         }
-        .listStyle(.insetGrouped)
         // 半屏悬浮卡片：往下拉到底直接关闭（App Store 那种效果）
         .presentationDetents([.medium, .large])
+    }
+
+    private func deleteItems(at offsets: IndexSet) {
+        let snapshot = items
+        for index in offsets where snapshot.indices.contains(index) {
+            modelContext.delete(snapshot[index])
+        }
+        do {
+            try modelContext.save()
+        } catch {
+            Self.logger.error("删除分类明细失败: \(error.localizedDescription, privacy: .public)")
+            deleteError = "删除失败：\(error.localizedDescription)"
+        }
     }
 }

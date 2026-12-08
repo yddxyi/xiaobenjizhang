@@ -36,10 +36,10 @@ final class AddExpenseViewModel: ObservableObject {
     /// 识别失败的提示
     @Published private(set) var scanErrorMessage: String?
 
-    // MARK: - Combine
+    // MARK: - 异步任务
 
-    /// 预留的订阅收集器（以后加更多响应式逻辑时用）
-    private var cancellables = Set<AnyCancellable>()
+    /// 当前正在进行的 OCR 识别任务（重新选图或清除图片时自动取消）
+    private var scanTask: Task<Void, Never>?
 
     init() {
         // 防抖：金额输入停顿 0.3 秒后，自动清洗成合法格式
@@ -63,7 +63,7 @@ final class AddExpenseViewModel: ObservableObject {
     /// 解析用户输入的金额；不合法时返回 nil
     var validAmount: Double? {
         let cleaned = amountText.trimmingCharacters(in: .whitespaces)
-        guard let value = Double(cleaned), value > 0, value < 10_000_000 else { return nil }
+        guard let value = Double(cleaned), ExpenseRecord.isValidAmount(value) else { return nil }
         return value
     }
 
@@ -84,21 +84,31 @@ final class AddExpenseViewModel: ObservableObject {
 
     // MARK: - 图片识别
 
-    /// 收到图片后：立即生成缩略图，同时后台 OCR 识别并回填表单
+    /// 收到图片后：后台并行生成缩略图并执行 OCR 识别，完成后回填表单
     func processImage(_ data: Data) {
         guard !data.isEmpty else { return }
 
+        scanTask?.cancel()
         isScanning = true
         scanErrorMessage = nil
         recognizedTextPreview = nil
-        previewImage = UIImage(data: data)
-        thumbnailData = ThumbnailGenerator.thumbnail(from: data)
+        previewImage = nil
+        thumbnailData = nil
 
-        Task { [weak self] in
+        scanTask = Task { [weak self] in
+            async let imagePrep = Task.detached(priority: .userInitiated) { () -> (Data?, UIImage?) in
+                let thumb = ThumbnailGenerator.thumbnail(from: data)
+                // 预览图优先使用 1/4 尺寸缩略图，避免 4800 万像素原图在主线程占用大量内存
+                let preview = thumb.flatMap(UIImage.init(data:)) ?? UIImage(data: data)
+                return (thumb, preview)
+            }.value
+
             do {
                 let info = try await ReceiptScanner.scan(imageData: data)
-                // 识别完成后页面可能已经被关掉，[weak self] 防止这种情况下访问已释放的对象
-                guard let self else { return }
+                let (thumb, preview) = await imagePrep
+                guard !Task.isCancelled, let self else { return }
+                self.thumbnailData = thumb
+                self.previewImage = preview
                 if let amount = info.amount {
                     self.amountText = String(format: "%.2f", amount)
                 }
@@ -106,11 +116,29 @@ final class AddExpenseViewModel: ObservableObject {
                     self.spentAt = date
                 }
                 self.recognizedTextPreview = String(info.rawText.prefix(300))
+                self.isScanning = false
+            } catch is CancellationError {
+                return
             } catch {
-                self?.scanErrorMessage = error.localizedDescription
+                let (thumb, preview) = await imagePrep
+                guard !Task.isCancelled, let self else { return }
+                self.thumbnailData = thumb
+                self.previewImage = preview
+                self.scanErrorMessage = error.localizedDescription
+                self.isScanning = false
             }
-            self?.isScanning = false
         }
+    }
+
+    /// 清除当前已选截图与识别结果
+    func clearImage() {
+        scanTask?.cancel()
+        scanTask = nil
+        previewImage = nil
+        thumbnailData = nil
+        recognizedTextPreview = nil
+        scanErrorMessage = nil
+        isScanning = false
     }
 
     // MARK: - 保存

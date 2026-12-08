@@ -26,9 +26,6 @@ enum ReceiptScanner {
         var errorDescription: String? { message }
     }
 
-    /// 金额上限：超过 1 千万认为是订单号之类的误识别，丢弃
-    private static let maxReasonableAmount = 10_000_000.0
-
     // MARK: - 主入口
 
     /// 识别一张小票/账单截图
@@ -102,7 +99,7 @@ enum ReceiptScanner {
     /// 像"付款时间 2026-10-24"里的"付款"后面跟的是时间标签，
     /// 没有守卫的话 2026 会被当成金额——这是最常见的"金额识别成日期"的原因。
     private static let keywordPattern =
-        #"(?:实付|实收款?|合计|总计|小计|应付|待付款?|付款|收款|金额|支付)(?!时间|日期|单号|订单|流水|号码|方式|工具|账户)[^0-9¥￥$\n]{0,8}[¥￥$]?\s*([0-9]{1,9}(?:[,，][0-9]{3})*(?:\.[0-9]{1,2})?)"#
+        #"(?:实付|实收款?|合计|总计|小计|应付|待付款?|付款|收款|金额|支付)(?!时间|日期|单号|订单|流水|号码|编号|方式|工具|账户|账号|卡号|交易号|序列号)[^0-9¥￥$\n]{0,8}[¥￥$]?\s*([0-9]{1,9}(?:[,，][0-9]{3})*(?:\.[0-9]{1,2})?)"#
 
     /// ② 货币符号规则：¥ ￥ $ 后面的数字
     private static let symbolPattern =
@@ -112,31 +109,36 @@ enum ReceiptScanner {
     private static let yuanPattern =
         #"([0-9]{1,9}(?:[,，][0-9]{3})*(?:\.[0-9]{1,2}))\s*元"#
 
-    /// ④ 兜底：孤立的两位小数数字。
+    /// ④ 兜底：孤立的两位小数数字（排除版本号/IP 等后接小数点的情况）。
     /// 很多截图裁剪后只剩一个"大字金额"，没有 ¥ 也没有文字标签，靠这条兜住。
     private static let bareNumberPattern =
-        #"(?<![0-9.])([0-9]{1,7}\.[0-9]{2})(?![0-9%‰年月日时])"#
+        #"(?<![0-9.])([0-9]{1,7}\.[0-9]{2})(?![0-9.%‰年月日时])"#
+
+    private static let keywordRegex = try? NSRegularExpression(pattern: keywordPattern)
+    private static let symbolRegex = try? NSRegularExpression(pattern: symbolPattern)
+    private static let yuanRegex = try? NSRegularExpression(pattern: yuanPattern)
+    private static let bareNumberRegex = try? NSRegularExpression(pattern: bareNumberPattern)
 
     /// 从文字里解析消费金额（规则顺序即优先级）
     static func parseAmount(in text: String) -> Double? {
-        if let amount = pickAmount(pattern: keywordPattern, in: text, strategy: .last) {
+        if let amount = pickAmount(regex: keywordRegex, in: text, strategy: .last) {
             return amount
         }
-        if let amount = pickAmount(pattern: symbolPattern, in: text, strategy: .max) {
+        if let amount = pickAmount(regex: symbolRegex, in: text, strategy: .max) {
             return amount
         }
-        if let amount = pickAmount(pattern: yuanPattern, in: text, strategy: .max) {
+        if let amount = pickAmount(regex: yuanRegex, in: text, strategy: .max) {
             return amount
         }
-        if let amount = pickAmount(pattern: bareNumberPattern, in: text, strategy: .max) {
+        if let amount = pickAmount(regex: bareNumberRegex, in: text, strategy: .max) {
             return amount
         }
         return nil
     }
 
-    /// 按正则收集所有合法金额，再按策略挑选
-    private static func pickAmount(pattern: String, in text: String, strategy: PickStrategy) -> Double? {
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
+    /// 按预编译正则收集所有合法金额，再按策略挑选
+    private static func pickAmount(regex: NSRegularExpression?, in text: String, strategy: PickStrategy) -> Double? {
+        guard let regex else { return nil }
         let candidates = validAmounts(regex: regex, in: text)
         switch strategy {
         case .last: return candidates.last
@@ -162,7 +164,7 @@ enum ReceiptScanner {
             let cleaned = capturedText
                 .replacingOccurrences(of: ",", with: "")
                 .replacingOccurrences(of: "，", with: "")
-            if let value = Double(cleaned), value > 0, value < maxReasonableAmount {
+            if let value = Double(cleaned), ExpenseRecord.isValidAmount(value) {
                 results.append(value)
             }
         }
@@ -189,6 +191,9 @@ enum ReceiptScanner {
     private static let shortDatePattern =
         #"(?<![0-9])(1[0-2]|0?[1-9])[月/-](3[01]|[12][0-9]|0?[1-9])日?\s*([01]?[0-9]|2[0-3])[:：]([0-5][0-9])(?![0-9])"#
 
+    private static let fullDateRegex = try? NSRegularExpression(pattern: fullDatePattern)
+    private static let shortDateRegex = try? NSRegularExpression(pattern: shortDatePattern)
+
     /// 从文字里解析消费时间。
     /// 优先在包含"时间/日期"字样的行里找（最可靠，不会被订单号等干扰），
     /// 找不到再退回全文搜索。
@@ -199,25 +204,24 @@ enum ReceiptScanner {
         let priorityText = priorityLines.joined(separator: "\n")
 
         for scope in [priorityText, text] where !scope.isEmpty {
-            if let date = firstDate(pattern: fullDatePattern, in: scope, defaultYear: nil) {
+            if let date = firstDate(regex: fullDateRegex, isFullPattern: true, in: scope, defaultYear: nil) {
                 return date
             }
             let thisYear = Calendar.current.component(.year, from: .now)
-            if let date = firstDate(pattern: shortDatePattern, in: scope, defaultYear: thisYear) {
+            if let date = firstDate(regex: shortDateRegex, isFullPattern: false, in: scope, defaultYear: thisYear) {
                 return date
             }
         }
         return nil
     }
 
-    /// 按正则找到第一个能成功转换的日期
-    private static func firstDate(pattern: String, in text: String, defaultYear: Int?) -> Date? {
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
+    /// 按预编译正则找到第一个能成功转换的日期
+    private static func firstDate(regex: NSRegularExpression?, isFullPattern: Bool, in text: String, defaultYear: Int?) -> Date? {
+        guard let regex else { return nil }
 
         let calendar = Calendar.current
         let now = Date.now
         // 两种正则的捕获组位置不同：full = 年/月/日/时/分；short = 月/日/时/分
-        let isFullPattern = (pattern == fullDatePattern)
         let yearGroup = isFullPattern ? 1 : -1
         let monthGroup = isFullPattern ? 2 : 1
         let dayGroup = isFullPattern ? 3 : 2
@@ -234,12 +238,24 @@ enum ReceiptScanner {
 
         for match in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
             guard let month = number(monthGroup, in: match),
-                  let day = number(dayGroup, in: match),
-                  let hour = number(hourGroup, in: match),
-                  let minute = number(minuteGroup, in: match) else { continue }
+                  let day = number(dayGroup, in: match) else { continue }
 
             let year = number(yearGroup, in: match) ?? defaultYear
             guard let year else { continue }
+
+            // 完整日期允许省略时间（回退到当前时分，与 test_parser.py 保持一致）；短日期必须带时间
+            let hour: Int
+            let minute: Int
+            if let h = number(hourGroup, in: match), let m = number(minuteGroup, in: match) {
+                hour = h
+                minute = m
+            } else if isFullPattern {
+                let nowHM = calendar.dateComponents([.hour, .minute], from: now)
+                hour = nowHM.hour ?? 0
+                minute = nowHM.minute ?? 0
+            } else {
+                continue
+            }
 
             var components = DateComponents()
             components.year = year

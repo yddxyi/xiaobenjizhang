@@ -12,6 +12,16 @@ import SwiftData
 @Model
 final class ExpenseRecord {
 
+    #Index<ExpenseRecord>([\.spentAt])
+
+    /// 金额合法上限（超过 1 千万认为是订单号等误识别）
+    static let maxReasonableAmount: Double = 10_000_000.0
+
+    /// 校验金额是否合法（正数、有限值、且在合理上限内）
+    static func isValidAmount(_ amount: Double) -> Bool {
+        amount.isFinite && amount > 0 && amount < maxReasonableAmount
+    }
+
     /// 消费金额（单位：元）
     var amount: Double
 

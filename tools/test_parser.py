@@ -26,10 +26,10 @@ def normalize(text):
     return ''.join(out)
 
 # ---------- 金额 ----------
-KEYWORD_PATTERN = r'(?:实付|实收款?|合计|总计|小计|应付|待付款?|付款|收款|金额|支付)(?!时间|日期|单号|订单|流水|号码|方式|工具|账户)[^0-9¥￥$\n]{0,8}[¥￥$]?\s*([0-9]{1,9}(?:[,，][0-9]{3})*(?:\.[0-9]{1,2})?)'
+KEYWORD_PATTERN = r'(?:实付|实收款?|合计|总计|小计|应付|待付款?|付款|收款|金额|支付)(?!时间|日期|单号|订单|流水|号码|编号|方式|工具|账户|账号|卡号|交易号|序列号)[^0-9¥￥$\n]{0,8}[¥￥$]?\s*([0-9]{1,9}(?:[,，][0-9]{3})*(?:\.[0-9]{1,2})?)'
 SYMBOL_PATTERN = r'[¥￥$]\s*([0-9]{1,9}(?:[,，][0-9]{3})*(?:\.[0-9]{1,2})?)'
 YUAN_PATTERN    = r'([0-9]{1,9}(?:[,，][0-9]{3})*(?:\.[0-9]{1,2}))\s*元'
-BARE_PATTERN    = r'(?<![0-9.])([0-9]{1,7}\.[0-9]{2})(?![0-9%‰年月日时])'
+BARE_PATTERN    = r'(?<![0-9.])([0-9]{1,7}\.[0-9]{2})(?![0-9.%‰年月日时])'
 
 def is_date_fragment(s, text, end):
     """捕获到 '2026' 且后面紧跟 年 - . / 的是日期，不是金额"""
@@ -137,6 +137,15 @@ CASES = [
     ("短日期无年份",
      "滴滴出行\n10-24 20:15\n行程结束",
      None, None),  # 日期应解析为今年10月24日20:15
+    ("纯日期无时间",
+     "星巴克\n消费日期 2026.10.24\n实付 ¥38.00",
+     38.00, datetime(2026, 10, 24, datetime.now().hour, datetime.now().minute)),
+    ("排除交易号与版本号干扰",
+     "版本 1.20.30\n支付账号 622202\n交易号 123456\n实付 ¥18.00",
+     18.00, None),
+    ("版本号不误识别为金额",
+     "版本号 1.20.30\n支付账号 622202\n交易号 123456",
+     None, None),
 ]
 
 passed, failed = 0, 0
@@ -148,6 +157,8 @@ for name, sample, want_amt, want_dt in CASES:
     if want_amt is not None:
         if amt is None or abs(amt - want_amt) > 0.001:
             ok = False; msgs.append(f"金额 期望{want_amt} 实际{amt}({rule})")
+    elif "不误识别" in name and amt is not None:
+        ok = False; msgs.append(f"不应识别出金额，实际={amt}({rule})")
     if want_dt is not None:
         if dt is None or (dt.year, dt.month, dt.day, dt.hour, dt.minute) != (want_dt.year, want_dt.month, want_dt.day, want_dt.hour, want_dt.minute):
             ok = False; msgs.append(f"时间 期望{want_dt} 实际{dt}({drank})")
