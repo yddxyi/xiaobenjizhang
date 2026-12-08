@@ -5,7 +5,7 @@ import os
 
 /// App 主页：顶部「本周消费」汇总卡片，下方按天分组的账单明细（全部记录）。
 ///
-/// 批量删除：点左上角「选择」（或双指长按多选）→ 勾选多条 → 右上角「删除」。
+/// 批量删除：点左上角「选择」（或长按条目选「多选」）→ 勾选多条 → 右上角「删除」。
 /// 单条删除：非选择模式下左滑条目即可。
 struct HomeView: View {
 
@@ -14,9 +14,10 @@ struct HomeView: View {
     private var records: [ExpenseRecord]
 
     @Environment(\.modelContext) private var modelContext
-    @Environment(\.editMode) private var editMode
 
     @State private var showAddSheet = false
+    /// 是否处于批量选择模式（使用显式状态代替系统 EditMode，避免 NavigationStack 与 List 联动跳动）
+    @State private var isSelecting = false
     /// 批量选择模式下勾选中的账单
     @State private var selectedIDs = Set<PersistentIdentifier>()
     /// 周消费卡片当前查看的周（0 = 本周，负数 = 过去的周）
@@ -26,35 +27,30 @@ struct HomeView: View {
     /// 删除失败提示
     @State private var errorMessage: String?
 
-    /// 是否处于多选状态：系统编辑模式激活，或已经勾选了条目（双指多选时两种情况都覆盖）
-    private var isEditing: Bool {
-        editMode?.wrappedValue == .active || !selectedIDs.isEmpty
-    }
-
-    private static let logger = Logger(subsystem: "com.xiaobenjizhang.app", category: "home")
+    private static let logger = Logger(subsystem: "com.xiaobajizhang.app", category: "home")
 
     var body: some View {
         let groups = dayGroups
         NavigationStack {
-            List(selection: $selectedIDs) {
-                // ① 周消费卡片（左右滑动切换周；多选模式下隐藏，把空间留给条目）
-                if !isEditing {
-                    Section {
-                        WeekSummaryCard(
-                            records: records,
-                            weekOffset: weekOffset,
-                            onWeekChange: { newOffset in
-                                // 不允许看到"未来"的周
-                                weekOffset = min(0, newOffset)
-                            },
-                            onSelectCategory: { category in
-                                detailCategory = category
-                            }
-                        )
-                        .frame(maxWidth: .infinity)
-                        .listRowInsets(EdgeInsets())
-                        .listRowBackground(Color.clear)
-                    }
+            List {
+                // ① 周消费卡片（选择模式下保持占位不隐藏，防止整页高度突变与滚动跳动）
+                Section {
+                    WeekSummaryCard(
+                        records: records,
+                        weekOffset: weekOffset,
+                        onWeekChange: { newOffset in
+                            // 不允许看到"未来"的周
+                            weekOffset = min(0, newOffset)
+                        },
+                        onSelectCategory: { category in
+                            detailCategory = category
+                        }
+                    )
+                    .frame(maxWidth: .infinity)
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+                    .opacity(isSelecting ? 0.55 : 1)
+                    .disabled(isSelecting)
                 }
 
                 // ② 账单明细（按天分组）
@@ -69,15 +65,46 @@ struct HomeView: View {
                     ForEach(groups) { group in
                         Section {
                             ForEach(group.records) { record in
-                                NavigationLink {
-                                    ExpenseDetailView(record: record)
-                                } label: {
-                                    ExpenseRow(record: record)
+                                if isSelecting {
+                                    let isChecked = selectedIDs.contains(record.id)
+                                    Button {
+                                        toggleSelection(record.id)
+                                    } label: {
+                                        HStack(spacing: 12) {
+                                            Image(systemName: isChecked ? "checkmark.circle.fill" : "circle")
+                                                .font(.title3)
+                                                .foregroundStyle(isChecked ? Design.accent : .secondary)
+                                                .contentTransition(.symbolEffect(.replace))
+                                            ExpenseRow(record: record)
+                                        }
+                                        .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityAddTraits(isChecked ? .isSelected : [])
+                                } else {
+                                    NavigationLink {
+                                        ExpenseDetailView(record: record)
+                                    } label: {
+                                        ExpenseRow(record: record)
+                                    }
+                                    .contextMenu {
+                                        Button {
+                                            enterSelection(preselecting: record.id)
+                                        } label: {
+                                            Label("多选", systemImage: "checkmark.circle")
+                                        }
+                                        Button(role: .destructive) {
+                                            deleteSingleRecord(record)
+                                        } label: {
+                                            Label("删除", systemImage: "trash")
+                                        }
+                                    }
                                 }
                             }
                             .onDelete { offsets in
                                 deleteRecords(at: offsets, in: group.records)
                             }
+                            .deleteDisabled(isSelecting)
                         } header: {
                             Text(sectionTitle(for: group.date, total: group.total))
                                 .font(.subheadline.weight(.semibold))
@@ -86,22 +113,21 @@ struct HomeView: View {
                 }
             }
             .listStyle(.insetGrouped)
+            .appBackground()
             // 标题：系统默认大标题（最初的版本，未做任何自定义）
             .navigationTitle("小八记账")
             .toolbar {
                 // 左上角：像"短信"App 一样——平时是「选择」，多选时变成「取消」
                 ToolbarItem(placement: .topBarLeading) {
-                    if isEditing {
-                        Button("取消") { exitEditing() }
+                    if isSelecting {
+                        Button("取消") { exitSelecting() }
                     } else {
-                        Button("选择") {
-                            withAnimation { editMode?.wrappedValue = .active }
-                        }
-                        .disabled(records.isEmpty)
+                        Button("选择") { enterSelection() }
+                            .disabled(records.isEmpty)
                     }
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
-                    if isEditing {
+                    if isSelecting {
                         // 右上角：文字按钮批量删除
                         Button("删除\(selectedIDs.isEmpty ? "" : "（\(selectedIDs.count)）")") {
                             deleteSelected()
@@ -142,6 +168,11 @@ struct HomeView: View {
                     weekOffset = max(WeekStats.weekOffset(for: earliest), min(0, weekOffset))
                 } else {
                     weekOffset = 0
+                }
+                let validIDs = Set(records.map(\.id))
+                selectedIDs = selectedIDs.intersection(validIDs)
+                if records.isEmpty && isSelecting {
+                    exitSelecting()
                 }
             }
             .alert("出错了", isPresented: Binding(
@@ -188,10 +219,43 @@ struct HomeView: View {
 
     // MARK: - 操作
 
-    /// 退出批量选择模式并清空选择
-    private func exitEditing() {
+    /// 进入批量选择模式（可选预选当前长按的条目）
+    private func enterSelection(preselecting id: PersistentIdentifier? = nil) {
         selectedIDs.removeAll()
-        withAnimation { editMode?.wrappedValue = .inactive }
+        if let id {
+            selectedIDs.insert(id)
+        }
+        withAnimation(.easeInOut(duration: 0.2)) {
+            isSelecting = true
+        }
+    }
+
+    /// 切换单条选中状态
+    private func toggleSelection(_ id: PersistentIdentifier) {
+        if selectedIDs.contains(id) {
+            selectedIDs.remove(id)
+        } else {
+            selectedIDs.insert(id)
+        }
+    }
+
+    /// 退出批量选择模式并清空选择
+    private func exitSelecting() {
+        selectedIDs.removeAll()
+        withAnimation(.easeInOut(duration: 0.2)) {
+            isSelecting = false
+        }
+    }
+
+    /// 长按菜单删除单条账单
+    private func deleteSingleRecord(_ record: ExpenseRecord) {
+        modelContext.delete(record)
+        do {
+            try modelContext.save()
+        } catch {
+            Self.logger.error("删除账单失败: \(error.localizedDescription, privacy: .public)")
+            errorMessage = "删除失败：\(error.localizedDescription)"
+        }
     }
 
     /// 左滑删除单天分组内的账单
@@ -220,7 +284,7 @@ struct HomeView: View {
             Self.logger.error("批量删除失败: \(error.localizedDescription, privacy: .public)")
             errorMessage = "批量删除失败：\(error.localizedDescription)"
         }
-        exitEditing()
+        exitSelecting()
     }
 
     /// 分组标题，例如：`今天 · 10月24日 · ¥58.00`

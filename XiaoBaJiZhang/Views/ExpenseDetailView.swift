@@ -25,7 +25,7 @@ struct ExpenseDetailView: View {
     private let initialCategory: ExpenseCategory
     private let hasBuiltInCategory: Bool
 
-    private static let logger = Logger(subsystem: "com.xiaobenjizhang.app", category: "detail")
+    private static let logger = Logger(subsystem: "com.xiaobajizhang.app", category: "detail")
 
     init(record: ExpenseRecord) {
         self.record = record
@@ -95,6 +95,7 @@ struct ExpenseDetailView: View {
                 }
             }
         }
+        .appBackground()
         .navigationTitle("账单详情")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-小本记账 OCR 解析算法验证脚本（Python 镜像版）
+小八记账 OCR 解析算法验证脚本（Python 镜像版）
 正则与 Services/ReceiptScanner.swift 保持一致，用于在 Windows 上验证算法逻辑。
 """
 import re
@@ -64,6 +64,30 @@ def parse_amount(text):
     r = collect(BARE_PATTERN, text)
     if r: return ('裸数字', max(r))
     return (None, None)
+
+def parse_amount_candidates(text):
+    text = normalize(text)
+    _, primary = parse_amount(text)
+    collected = []
+    for pat in (KEYWORD_PATTERN, SYMBOL_PATTERN, YUAN_PATTERN):
+        collected.extend(collect(pat, text))
+    if not collected:
+        collected.extend(collect(BARE_PATTERN, text))
+    seen = set()
+    candidates = []
+    for v in collected:
+        cents = round(v * 100)
+        if cents not in seen:
+            seen.add(cents)
+            candidates.append(v)
+    if primary is not None:
+        p_cents = round(primary * 100)
+        for i, v in enumerate(candidates):
+            if round(v * 100) == p_cents:
+                if i != 0:
+                    candidates.insert(0, candidates.pop(i))
+                break
+    return candidates
 
 # ---------- 日期 ----------
 FULL_DATE = r'(20[0-9]{2})[年/\-.](1[0-2]|0?[1-9])[月/\-.](3[01]|[12][0-9]|0?[1-9])日?\s*(?:([01]?[0-9]|2[0-3])[:：时]([0-5][0-9])(?:[:：分]([0-5][0-9])分?)?)?'
@@ -175,3 +199,22 @@ for name, sample, want_amt, want_dt in CASES:
     passed += ok; failed += (not ok)
 
 print(f"\n通过 {passed}/{len(CASES)}")
+
+# ---------- 多金额候选测试 ----------
+MULTI_CASES = [
+    ("多行账单去重且推荐实付", "商品总价 ¥58.00\n优惠券 ¥5.00\n实付 ¥53.00", [53.0, 58.0, 5.0]),
+    ("同金额重复只保留1个", "订单金额 ¥25.50\n实付 ¥25.50", [25.5]),
+    ("多笔纯符号金额", "拼单\n¥12.00\n¥25.50", [25.5, 12.0]),
+    ("多笔裸数字金额", "25.50\n12.00", [25.5, 12.0]),
+]
+for name, sample, want in MULTI_CASES:
+    got = parse_amount_candidates(sample)
+    ok = len(got) == len(want) and all(abs(a - b) < 0.001 for a, b in zip(got, want))
+    print(f"[{'PASS' if ok else 'FAIL'}] {name}: 候选={got}")
+    if not ok:
+        failed += 1
+    else:
+        passed += 1
+
+print(f"\n总计通过 {passed}/{len(CASES) + len(MULTI_CASES)}")
+assert failed == 0

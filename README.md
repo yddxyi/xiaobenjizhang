@@ -2,7 +2,7 @@
 
 一个为初中生（以及所有人）设计的 **iOS 记账 App**：把微信 / 支付宝的账单截图通过**快捷指令**发给它，它就能自动识别**金额**和**消费时间**，运行时询问分类和备注，保存截图缩略图，并在主页顶部显示**本周消费**汇总。**全程零联网**：OCR 在本地运行，不请求任何网络权限。
 
-> 名字来源：项目文件夹 `xbjz` 原为"小本记账"拼音缩写，App 现定名 **小八记账**（代码内部标识沿用 XiaoBenJiZhang，不影响使用）。
+> 名字来源：项目名称 **小八记账**，全拼 `xiaobajizhang`，简写 `xbjz`。
 
 ---
 
@@ -81,8 +81,8 @@ xbjz/
 ├── project.yml               ← XcodeGen 工程定义（一键生成 .xcodeproj）
 ├── .github/workflows/build.yml  ← GitHub Actions 云端自动构建
 ├── .gitignore
-└── XiaoBenJiZhang/           ← 全部源代码
-    ├── XiaoBenJiZhangApp.swift        App 入口
+└── XiaoBaJiZhang/           ← 全部源代码
+    ├── XiaoBaJiZhangApp.swift         App 入口
     ├── DesignTokens.swift             全局视觉规范（圆角/间距/颜色，保证视觉对齐）
     ├── Models/
     │   ├── ExpenseRecord.swift        一笔消费（数据库模型）
@@ -102,7 +102,7 @@ xbjz/
     │   ├── ExpenseDetailView.swift    账单详情 / 修改 / 大图查看
     │   └── AddExpenseView.swift       手动记账 + 选图识别
     └── Resources/
-        └── Assets.xcassets            全局强调色（#43B6E4 清新蓝）与 App 图标
+        └── Assets.xcassets            全局强调色（#43B6E4 清新蓝）、App 图标与深浅色背景图
 ```
 
 ### 模块 API 速查表
@@ -134,7 +134,7 @@ xbjz/
 
 **Build IPA（真机安装包，供 p12 自签）**
 1. 编译**真机版（arm64）Release** 包
-2. 打包成**未签名 IPA**（`XiaoBenJiZhang-unsigned-ipa`）
+2. 打包成**未签名 IPA**（`XiaoBaJiZhang-unsigned-ipa`）
 3. 下载后用爱思助手 / Sideloadly 配合自己的 **p12 + 描述文件**签名安装（无 Mac 方案，步骤见 [使用指南.md](./使用指南.md)）
 
 **本地一行命令触发**：push 之后到仓库的 **Actions** 标签页看进度；绿色 ✓ = 构建成功，红色 ✗ 点进去能看到报错。

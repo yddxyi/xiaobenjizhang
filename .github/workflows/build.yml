@@ -29,8 +29,8 @@ jobs:
       - name: Build (iOS Simulator)
         run: |
           xcodebuild \
-            -project XiaoBenJiZhang.xcodeproj \
-            -scheme XiaoBenJiZhang \
+            -project XiaoBaJiZhang.xcodeproj \
+            -scheme XiaoBaJiZhang \
             -configuration Debug \
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build \
@@ -41,10 +41,10 @@ jobs:
       - name: Package app
         run: |
           cd "build/Build/Products/Debug-iphonesimulator"
-          zip -qry "$GITHUB_WORKSPACE/XiaoBenJiZhang-simulator.app.zip" XiaoBenJiZhang.app
+          zip -qry "$GITHUB_WORKSPACE/XiaoBaJiZhang-simulator.app.zip" XiaoBaJiZhang.app
 
       - name: Upload app artifact
         uses: actions/upload-artifact@v4
         with:
-          name: XiaoBenJiZhang-simulator-app
-          path: XiaoBenJiZhang-simulator.app.zip
+          name: XiaoBaJiZhang-simulator-app
+          path: XiaoBaJiZhang-simulator.app.zip

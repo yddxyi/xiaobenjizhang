@@ -27,7 +27,7 @@ enum ReceiptCategoryOption: String, CaseIterable, AppEnum {
 /// 所有参数如果在快捷指令编辑器里提前填了就跳过询问。
 struct AddExpenseFromImageIntent: AppIntent {
 
-    static let logger = Logger(subsystem: "com.xiaobenjizhang.app", category: "intent")
+    static let logger = Logger(subsystem: "com.xiaobajizhang.app", category: "intent")
 
     // MARK: - 动作信息（快捷指令 App 里显示的文字）
 
@@ -78,14 +78,26 @@ struct AddExpenseFromImageIntent: AppIntent {
             throw IntentError(message: "图片识别失败，请换一张更清晰的账单截图试试")
         }
 
-        // 2. 金额：OCR 识别到了就用；识别不到 → 用预设 → 还没有就运行时要求输入。
+        // 2. 金额：预设优先 → 识别到多个金额时弹窗让用户选 → 唯一识别结果直接用 → 都没拿到则要求手动输入。
         //    （询问在分享表单等非交互场景可能弹不出来，所以包了容错：
         //      任何一步弹窗失败都不会让整个动作崩溃）
         let finalAmount: Double
-        if let recognized = info.amount, recognized > 0 {
-            finalAmount = recognized
-        } else if amount > 0 {
+        if ExpenseRecord.isValidAmount(amount) {
             finalAmount = amount
+        } else if info.amountCandidates.count > 1 {
+            let options = info.amountCandidates.map(\.amount)
+            if let picked = try? await $amount.requestDisambiguation(
+                among: options,
+                dialog: "识别到多个金额，请选择这笔消费的金额"
+            ), ExpenseRecord.isValidAmount(picked) {
+                finalAmount = picked
+            } else if let fallback = info.amount, ExpenseRecord.isValidAmount(fallback) {
+                finalAmount = fallback
+            } else {
+                throw IntentError(message: "没拿到金额，这笔没有记上。请打开小八记账 App 手动记")
+            }
+        } else if let recognized = info.amount, ExpenseRecord.isValidAmount(recognized) {
+            finalAmount = recognized
         } else if let typed = try? await $amount.requestValue("没识别到金额，这笔消费是多少元？"),
                   ExpenseRecord.isValidAmount(typed) {
             finalAmount = typed
@@ -155,7 +167,7 @@ struct IntentError: LocalizedError {
 ///
 /// 有了这个 Provider，动作会自动出现在快捷指令 App 的搜索结果里，
 /// 还能用 Siri 说"用小八记账记一笔"来触发，不需要任何额外配置。
-struct XiaoBenShortcuts: AppShortcutsProvider {
+struct XiaoBaShortcuts: AppShortcutsProvider {
 
     @AppShortcutsBuilder
     static var appShortcuts: [AppShortcut] {

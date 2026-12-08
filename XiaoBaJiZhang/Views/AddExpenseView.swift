@@ -50,6 +50,55 @@ struct AddExpenseView: View {
                             .foregroundStyle(.orange)
                     }
 
+                    if viewModel.amountCandidates.count > 1 {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("图片中有多个金额，请选择正确的一笔：")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    ForEach(Array(viewModel.amountCandidates.enumerated()), id: \.element.id) { index, candidate in
+                                        let isPicked = viewModel.isSelectedCandidate(candidate)
+                                        Button {
+                                            viewModel.selectAmountCandidate(candidate)
+                                        } label: {
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                HStack(spacing: 4) {
+                                                    Text("¥\(candidate.amount, format: .number.precision(.fractionLength(2)))")
+                                                        .font(.subheadline.weight(.semibold))
+                                                        .monospacedDigit()
+                                                    if index == 0 {
+                                                        Text("推荐")
+                                                            .font(.caption2.weight(.medium))
+                                                            .padding(.horizontal, 5)
+                                                            .padding(.vertical, 1)
+                                                            .background(isPicked ? .white.opacity(0.25) : Design.accent.opacity(0.15), in: Capsule())
+                                                    }
+                                                }
+                                                if !candidate.context.isEmpty {
+                                                    Text(candidate.context)
+                                                        .font(.caption2)
+                                                        .lineLimit(1)
+                                                        .opacity(0.8)
+                                                }
+                                            }
+                                            .padding(.horizontal, 12)
+                                            .padding(.vertical, 8)
+                                        }
+                                        .buttonStyle(.plain)
+                                        .glassEffect(
+                                            isPicked ? .regular.tint(Design.accent) : .regular,
+                                            in: RoundedRectangle(cornerRadius: Design.smallRadius, style: .continuous)
+                                        )
+                                        .foregroundStyle(isPicked ? .white : .primary)
+                                        .accessibilityAddTraits(isPicked ? .isSelected : [])
+                                    }
+                                }
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
+
                     if let preview = viewModel.previewImage {
                         Image(uiImage: preview)
                             .resizable()
@@ -100,6 +149,7 @@ struct AddExpenseView: View {
                     TextField("比如：和同学吃麻辣烫", text: $viewModel.note)
                 }
             }
+            .appBackground()
             .navigationTitle("记一笔")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -132,6 +182,21 @@ struct AddExpenseView: View {
                 Button("好", role: .cancel) {}
             } message: {
                 Text(errorMessage ?? "")
+            }
+            .confirmationDialog(
+                "图片中有多个金额，请选择这一笔的金额",
+                isPresented: $viewModel.showAmountPicker,
+                titleVisibility: .visible
+            ) {
+                ForEach(Array(viewModel.amountCandidates.enumerated()), id: \.element.id) { index, candidate in
+                    let amountLabel = candidate.amount.formatted(.number.precision(.fractionLength(2)))
+                    let prefix = index == 0 ? "推荐 · " : ""
+                    let suffix = candidate.context.isEmpty ? "" : "（\(candidate.context)）"
+                    Button("¥\(amountLabel)  \(prefix)\(suffix)") {
+                        viewModel.selectAmountCandidate(candidate)
+                    }
+                }
+                Button("稍后自己选/手动输入", role: .cancel) {}
             }
         }
     }

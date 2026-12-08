@@ -4,7 +4,7 @@
 
 Add-Type -AssemblyName System.Drawing
 $size = 1024
-$dir = "E:\Desktop\xbjz\XiaoBenJiZhang\Resources\Assets.xcassets\AppIcon.appiconset"
+$dir = "E:\Desktop\xbjz\XiaoBaJiZhang\Resources\Assets.xcassets\AppIcon.appiconset"
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
 
 $bmp = New-Object System.Drawing.Bitmap($size, $size)

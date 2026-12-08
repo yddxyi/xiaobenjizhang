@@ -9,14 +9,14 @@ import os
 /// 否则快捷指令记的账在 App 里就看不到了。所以这里用单例统一创建。
 enum AppModelContainer {
 
-    static let logger = Logger(subsystem: "com.xiaobenjizhang.app", category: "database")
+    static let logger = Logger(subsystem: "com.xiaobajizhang.app", category: "database")
 
     /// 全局唯一的数据库容器（首次访问时自动创建）
     static let shared: ModelContainer = {
         do {
             let schema = Schema([ExpenseRecord.self])
             // 给数据库起名字，保证 App 和快捷指令用的是同一个文件
-            let config = ModelConfiguration("XiaoBenJiZhang", schema: schema)
+            let config = ModelConfiguration("XiaoBaJiZhang", schema: schema)
             let container = try ModelContainer(for: schema, configurations: [config])
             logger.info("数据库初始化成功")
             return container

@@ -45,3 +45,31 @@ enum Formatters {
         date.formatted(.dateTime.year().month().day().locale(zhCN))
     }
 }
+
+/// 全局背景图（吉伊透明底图，自动随浅色/深色模式切换资源并铺在系统分组底色上）
+struct AppBackgroundView: View {
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            Color(.systemGroupedBackground)
+
+            Image("AppBackground")
+                .resizable()
+                .scaledToFit()
+                .frame(maxWidth: 430)
+                .opacity(colorScheme == .dark ? 0.70 : 0.95)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        .ignoresSafeArea()
+    }
+}
+
+extension View {
+    /// 为列表或表单铺上透明角色背景图（自动适配浅色与深色模式）
+    func appBackground() -> some View {
+        scrollContentBackground(.hidden)
+            .background { AppBackgroundView() }
+    }
+}

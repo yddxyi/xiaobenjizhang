@@ -2,10 +2,23 @@ import Foundation
 import Vision
 import os
 
+/// 识别出的金额候选（去重后展示给用户挑选）
+struct AmountCandidate: Identifiable, Hashable {
+    /// 金额数值（单位：元）
+    let amount: Double
+    /// 识别原文中对应的那一行简短上下文（如 `"实付 ¥53.00"`），方便用户分辨
+    let context: String
+
+    /// 以「分」为单位去重标识，避免同一个金额在候选列表重复出现
+    var id: Int { Int((amount * 100).rounded()) }
+}
+
 /// 一次小票识别的结果
 struct ReceiptInfo {
-    /// 识别出的金额（识别不到为 nil，由调用方决定是否追问用户）
+    /// 推荐金额（识别不到为 nil，由调用方决定是否追问用户）
     var amount: Double?
+    /// 全部识别出的候选金额（已按分去重，推荐金额排第一；超过 1 个时提示用户选择）
+    var amountCandidates: [AmountCandidate] = []
     /// 识别出的消费时间（识别不到为 nil）
     var spentAt: Date?
     /// 识别出的全部文字（调试 / 展示"识别原文"用）
@@ -18,7 +31,7 @@ struct ReceiptInfo {
 /// 解析规则与 tools/test_parser.py 保持一致（该脚本用于在 PC 上做算法回归测试）。
 enum ReceiptScanner {
 
-    static let logger = Logger(subsystem: "com.xiaobenjizhang.app", category: "ocr")
+    static let logger = Logger(subsystem: "com.xiaobajizhang.app", category: "ocr")
 
     /// 识别失败的友好错误
     struct ScanError: LocalizedError {
@@ -61,9 +74,11 @@ enum ReceiptScanner {
 
         // 解析前先归一化（全角转半角），提升各种 App 截图的兼容性
         let normalized = normalize(text)
+        let parsed = parseAmountCandidates(in: normalized)
 
         return ReceiptInfo(
-            amount: parseAmount(in: normalized),
+            amount: parsed.primary,
+            amountCandidates: parsed.candidates,
             spentAt: parseDate(in: normalized),
             rawText: text
         )
@@ -121,34 +136,61 @@ enum ReceiptScanner {
 
     /// 从文字里解析消费金额（规则顺序即优先级）
     static func parseAmount(in text: String) -> Double? {
-        if let amount = pickAmount(regex: keywordRegex, in: text, strategy: .last) {
-            return amount
+        parseAmountCandidates(in: text).primary
+    }
+
+    /// 从文字里解析主推荐金额以及全部去重候选（有多个候选时交由用户挑选）
+    static func parseAmountCandidates(in text: String) -> (primary: Double?, candidates: [AmountCandidate]) {
+        let primary =
+            pickAmount(regex: keywordRegex, in: text, strategy: .last)
+            ?? pickAmount(regex: symbolRegex, in: text, strategy: .max)
+            ?? pickAmount(regex: yuanRegex, in: text, strategy: .max)
+            ?? pickAmount(regex: bareNumberRegex, in: text, strategy: .max)
+
+        var collected: [AmountCandidate] = []
+        for regex in [keywordRegex, symbolRegex, yuanRegex].compactMap({ $0 }) {
+            collected.append(contentsOf: validCandidates(regex: regex, in: text))
         }
-        if let amount = pickAmount(regex: symbolRegex, in: text, strategy: .max) {
-            return amount
+        // 只有在关键词 / 货币符号 / xx元 均未命中时，才回退到裸数字收集，避免单价/重量等杂数字干扰
+        if collected.isEmpty, let bareNumberRegex {
+            collected.append(contentsOf: validCandidates(regex: bareNumberRegex, in: text))
         }
-        if let amount = pickAmount(regex: yuanRegex, in: text, strategy: .max) {
-            return amount
+
+        // 按「分」去重，保留高优先级规则提取出的行上下文
+        var byCents: [Int: AmountCandidate] = [:]
+        var orderedCents: [Int] = []
+        for item in collected {
+            let cents = item.id
+            if byCents[cents] == nil {
+                byCents[cents] = item
+                orderedCents.append(cents)
+            }
         }
-        if let amount = pickAmount(regex: bareNumberRegex, in: text, strategy: .max) {
-            return amount
+
+        var candidates = orderedCents.compactMap { byCents[$0] }
+        if let primary {
+            let primaryCents = Int((primary * 100).rounded())
+            if let idx = candidates.firstIndex(where: { $0.id == primaryCents }), idx != 0 {
+                let first = candidates.remove(at: idx)
+                candidates.insert(first, at: 0)
+            }
         }
-        return nil
+        return (primary, candidates)
     }
 
     /// 按预编译正则收集所有合法金额，再按策略挑选
     private static func pickAmount(regex: NSRegularExpression?, in text: String, strategy: PickStrategy) -> Double? {
         guard let regex else { return nil }
-        let candidates = validAmounts(regex: regex, in: text)
+        let candidates = validCandidates(regex: regex, in: text).map(\.amount)
         switch strategy {
         case .last: return candidates.last
         case .max:  return candidates.max()
         }
     }
 
-    /// 按正则找出所有金额并过滤异常值（≤0、超过上限的丢弃，比如订单号）
-    private static func validAmounts(regex: NSRegularExpression, in text: String) -> [Double] {
-        var results: [Double] = []
+    /// 按正则找出所有合法金额及其所在行上下文（≤0、超过上限的丢弃，比如订单号）
+    private static func validCandidates(regex: NSRegularExpression, in text: String) -> [AmountCandidate] {
+        var results: [AmountCandidate] = []
         for match in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
             // 第 1 个捕获组是数字本体；取不到就跳过这一条
             guard match.numberOfRanges > 1,
@@ -165,7 +207,11 @@ enum ReceiptScanner {
                 .replacingOccurrences(of: ",", with: "")
                 .replacingOccurrences(of: "，", with: "")
             if let value = Double(cleaned), ExpenseRecord.isValidAmount(value) {
-                results.append(value)
+                let lineRange = text.lineRange(for: captured)
+                let line = text[lineRange]
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                let context = String(line.prefix(24))
+                results.append(AmountCandidate(amount: value, context: context))
             }
         }
         return results

@@ -33,6 +33,10 @@ final class AddExpenseViewModel: ObservableObject {
     @Published private(set) var isScanning = false
     /// 识别出的原文（折叠展示，让用户知道 App "看"到了什么）
     @Published private(set) var recognizedTextPreview: String?
+    /// 识别出的多个金额候选（超过 1 个时提示用户选择）
+    @Published private(set) var amountCandidates: [AmountCandidate] = []
+    /// 是否需要弹窗让用户挑选金额（识别到多个金额时置为 true）
+    @Published var showAmountPicker = false
     /// 识别失败的提示
     @Published private(set) var scanErrorMessage: String?
 
@@ -92,6 +96,8 @@ final class AddExpenseViewModel: ObservableObject {
         isScanning = true
         scanErrorMessage = nil
         recognizedTextPreview = nil
+        amountCandidates = []
+        showAmountPicker = false
         previewImage = nil
         thumbnailData = nil
 
@@ -109,7 +115,12 @@ final class AddExpenseViewModel: ObservableObject {
                 guard !Task.isCancelled, let self else { return }
                 self.thumbnailData = thumb
                 self.previewImage = preview
-                if let amount = info.amount {
+                self.amountCandidates = info.amountCandidates
+                if info.amountCandidates.count > 1 {
+                    // 识别到多个金额时不擅自替用户拍板，弹窗并展示候选列表让用户选择
+                    self.amountText = ""
+                    self.showAmountPicker = true
+                } else if let amount = info.amount {
                     self.amountText = String(format: "%.2f", amount)
                 }
                 if let date = info.spentAt {
@@ -130,6 +141,18 @@ final class AddExpenseViewModel: ObservableObject {
         }
     }
 
+    /// 选择一个识别出的候选金额
+    func selectAmountCandidate(_ candidate: AmountCandidate) {
+        amountText = String(format: "%.2f", candidate.amount)
+        showAmountPicker = false
+    }
+
+    /// 当前输入的金额是否对应某个候选
+    func isSelectedCandidate(_ candidate: AmountCandidate) -> Bool {
+        guard let current = validAmount else { return false }
+        return Int((current * 100).rounded()) == candidate.id
+    }
+
     /// 清除当前已选截图与识别结果
     func clearImage() {
         scanTask?.cancel()
@@ -137,6 +160,8 @@ final class AddExpenseViewModel: ObservableObject {
         previewImage = nil
         thumbnailData = nil
         recognizedTextPreview = nil
+        amountCandidates = []
+        showAmountPicker = false
         scanErrorMessage = nil
         isScanning = false
     }

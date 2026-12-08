@@ -13,7 +13,7 @@ import os
 /// 太小的图保底 200px，避免模糊。
 enum ThumbnailGenerator {
 
-    static let logger = Logger(subsystem: "com.xiaobenjizhang.app", category: "thumbnail")
+    static let logger = Logger(subsystem: "com.xiaobajizhang.app", category: "thumbnail")
 
     /// 生成缩略图
     /// - Parameters:

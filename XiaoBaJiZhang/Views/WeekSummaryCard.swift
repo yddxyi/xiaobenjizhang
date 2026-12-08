@@ -275,7 +275,7 @@ struct CategoryWeekDetailView: View {
     @Environment(\.modelContext) private var modelContext
     @State private var deleteError: String?
 
-    private static let logger = Logger(subsystem: "com.xiaobenjizhang.app", category: "category-detail")
+    private static let logger = Logger(subsystem: "com.xiaobajizhang.app", category: "category-detail")
 
     init(category: ExpenseCategory, weekStart: Date) {
         self.category = category
@@ -318,6 +318,7 @@ struct CategoryWeekDetailView: View {
                 }
             }
             .listStyle(.insetGrouped)
+            .appBackground()
             .navigationTitle("\(category.emoji) \(category.title)")
             .navigationBarTitleDisplayMode(.inline)
             .alert("出错了", isPresented: Binding(

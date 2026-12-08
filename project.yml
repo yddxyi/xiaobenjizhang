@@ -1,12 +1,12 @@
 # XcodeGen 工程定义文件
 #
 # 用法：在 Mac 上安装 XcodeGen 后，在本目录执行 `xcodegen generate`
-# 就会自动生成 XiaoBenJiZhang.xcodeproj 工程文件（工程文件不入库，见 .gitignore）。
+# 就会自动生成 XiaoBaJiZhang.xcodeproj 工程文件（工程文件不入库，见 .gitignore）。
 # 这样任何人拿到这份代码都能一键得到可编译的 Xcode 工程，不用手动建工程。
-name: XiaoBenJiZhang
+name: XiaoBaJiZhang
 
 options:
-  bundleIdPrefix: com.xiaobenjizhang
+  bundleIdPrefix: com.xiaobajizhang
   # 最低系统版本：iOS 26（液态玻璃 API 需要的系统版本，iOS 27 同样可以运行）
   deploymentTarget:
     iOS: "26.0"
@@ -20,14 +20,14 @@ settings:
     CODE_SIGN_STYLE: Automatic
 
 targets:
-  XiaoBenJiZhang:
+  XiaoBaJiZhang:
     type: application
     platform: iOS
     sources:
-      - path: XiaoBenJiZhang
+      - path: XiaoBaJiZhang
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.xiaobenjizhang.app
+        PRODUCT_BUNDLE_IDENTIFIER: com.xiaobajizhang.app
         GENERATE_INFOPLIST_FILE: true
         INFOPLIST_KEY_CFBundleDisplayName: 小八记账
         INFOPLIST_KEY_UILaunchScreen_Generation: true
@@ -37,10 +37,10 @@ targets:
         TARGETED_DEVICE_FAMILY: "1,2"
 
 schemes:
-  XiaoBenJiZhang:
+  XiaoBaJiZhang:
     build:
       targets:
-        XiaoBenJiZhang: all
+        XiaoBaJiZhang: all
     run:
       config: Debug
     archive:
